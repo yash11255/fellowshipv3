@@ -63,9 +63,10 @@ export async function verifyOtp(rawEmail: string, code: string): Promise<{ ok: t
     await d.update(schema.otpCodes).set({ attempts: row.attempts + 1 }).where(eq(schema.otpCodes.id, row.id));
     return { ok: false, error: "That code isn't right. Check and try again." };
   }
-  await d.delete(schema.otpCodes).where(eq(schema.otpCodes.email, email));
-
-  const [user] = await d.insert(schema.users).values({ email }).onConflictDoUpdate({ target: schema.users.email, set: { email, failedLogins: 0, lockedUntil: null } }).returning();
+  const [, [user]] = await Promise.all([
+    d.delete(schema.otpCodes).where(eq(schema.otpCodes.email, email)),
+    d.insert(schema.users).values({ email }).onConflictDoUpdate({ target: schema.users.email, set: { email, failedLogins: 0, lockedUntil: null } }).returning(),
+  ]);
   await startSession(user.id, email, user.role);
   return { ok: true, hasPassword: !!user.passwordHash };
 }
@@ -74,11 +75,14 @@ export async function verifyOtp(rawEmail: string, code: string): Promise<{ ok: t
 async function startSession(userId: number, email: string, role: string) {
   const d = await db();
   const admins = (process.env.ADMIN_EMAILS ?? "").split(",").map(normEmail).filter(Boolean);
-  if (admins.includes(email) && role === "customer") await d.update(schema.users).set({ role: "owner" }).where(eq(schema.users.id, userId));
-  await d.update(schema.applications).set({ userId }).where(and(eq(schema.applications.email, email), isNull(schema.applications.userId)));
   const token = crypto.randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
-  await d.insert(schema.sessions).values({ tokenHash: sha(token), userId, expiresAt });
+  // Independent writes: run together instead of one round trip each.
+  await Promise.all([
+    admins.includes(email) && role === "customer" ? d.update(schema.users).set({ role: "owner" }).where(eq(schema.users.id, userId)) : null,
+    d.update(schema.applications).set({ userId }).where(and(eq(schema.applications.email, email), isNull(schema.applications.userId))),
+    d.insert(schema.sessions).values({ tokenHash: sha(token), userId, expiresAt }),
+  ]);
   (await cookies()).set(COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires: expiresAt });
 }
 

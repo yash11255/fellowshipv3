@@ -3,7 +3,7 @@
   "framework": "nextjs",
   "installCommand": "corepack enable && pnpm install --frozen-lockfile",
   "buildCommand": "pnpm run build",
-  "regions": ["bom1"],
+  "regions": ["iad1"],
   "env": {
     "PAYMENTS_TEST_MODE": "1"
   }
