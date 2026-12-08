@@ -70,3 +70,8 @@ export async function sendLeadEmail(subject: string, fields: [string, string | n
   const text = `New lead from the website.\n\n${rows.join("\n")}${note ? `\n\n${note}` : ""}\n\nReceived ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST`;
   await Promise.all(to.map((addr) => sendEmail({ to: addr, subject: `[Lead] ${subject}`, text }).catch(() => {})));
 }
+
+/** Team inbox for internal alerts. Treats an empty TEAM_EMAIL (set but blank in Vercel) as unset. */
+export function teamEmail() {
+  return process.env.TEAM_EMAIL?.trim() || "orthosportin@gmail.com";
+}

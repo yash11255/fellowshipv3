@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { currentUser } from "./auth";
 import { requireStaff } from "./admin";
-import { sendEmail, sendLeadEmail } from "./email";
+import { sendEmail, sendLeadEmail, teamEmail } from "./email";
 import { inr } from "./programs";
 import { getProgramBySlug } from "./program-store";
 import { getSlot, releaseSeat, seatsLeft, takeSeat } from "./slots";
@@ -67,7 +67,7 @@ export async function submitApplication(raw: z.input<typeof Apply>) {
   await Promise.all([
     sendEmail({ to: email, subject: `Application received: ${program.title} (${app.number})`,
       text: `Hi ${p.data.name.split(" ")[0]},\n\nThanks for applying to the ${program.title}${cohort ? ` (${cohort} batch)` : ""}. Your application number is ${app.number}.\nOur coordinator will review it and call you within 2 working days.\n\nTrack it any time: sign in at /account with this email.\n\nArthroscopy College\n+91 96506 20870` }).catch(() => {}),
-    sendEmail({ to: process.env.TEAM_EMAIL ?? "orthosportin@gmail.com", subject: `New application ${app.number}: ${program.title}`,
+    sendEmail({ to: teamEmail(), subject: `New application ${app.number}: ${program.title}`,
       text: `${p.data.name} · ${email} · ${p.data.phone} · ${p.data.country}\n${p.data.qualification}${p.data.institution ? ` @ ${p.data.institution}` : ""} · ${p.data.experienceYears ?? "?"} yrs\nPreferred start: ${p.data.preferredStart ?? "-"}${cohort ? `\nRequested batch: ${cohort}` : ""}\nCV: ${p.data.cvLink ?? "-"}\n\n${p.data.message}` }).catch(() => {}),
     sendLeadEmail(`Application ${app.number}: ${program.title} (${p.data.name})`, [
       ["Form", "Programme application"], ["Application no.", app.number], ["Programme", program.title], ["Batch", cohort],
@@ -220,7 +220,7 @@ async function settlePayment(a: AppRow, paymentId: string) {
   await sendEmail({ to: a.email, subject, text: `${intro}${textInv}\n\nPayment reference: ${paymentId}\n\nArthroscopy College`, html }).catch(() => {});
 
   const teamIntro = `${fullyPaid ? "Fully paid, enrolled" : "Deposit paid, seat reserved"}: ${a.name} (${a.number}) paid ${inr(justPaid)}.\nPaid to date ${inr(newPaid)} of ${inr(total)}${fullyPaid ? "" : `, balance ${inr(total - newPaid)} due ${dueDate!.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}`}.${!seatOk ? "\n⚠ Slot was full: needs manual reassignment or refund." : ""}\nAdmin: ${site}/admin/applications/${a.number}`;
-  await sendEmail({ to: process.env.TEAM_EMAIL ?? "orthosportin@gmail.com", subject: `${fullyPaid ? "Enrolled" : "Deposit paid"}: ${a.number} (${inr(justPaid)})${inv ? ` · Invoice ${inv.invoiceNo}` : ""}`,
+  await sendEmail({ to: teamEmail(), subject: `${fullyPaid ? "Enrolled" : "Deposit paid"}: ${a.number} (${inr(justPaid)})${inv ? ` · Invoice ${inv.invoiceNo}` : ""}`,
     text: `${teamIntro}${textInv}\nPayment ref: ${paymentId}`, html: inv ? invoiceEmailHtml(invoiceModel(u, inv, program?.title ?? "Programme fee", settings), teamIntro, invoiceUrl(u, inv)) : undefined }).catch(() => {});
   return u;
 }

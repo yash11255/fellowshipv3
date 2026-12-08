@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, gte, isNotNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { sendEmail } from "./email";
+import { sendEmail, teamEmail } from "./email";
 import { totalOf } from "./fee-math";
 
 export type SlotRow = typeof schema.programSlots.$inferSelect;
@@ -88,7 +88,7 @@ export async function releaseExpiredHolds(): Promise<number> {
     released++;
     const first = a.name.split(" ")[0];
     await sendEmail({ to: a.email, subject: `Seat released: ${a.number}`, text: `Hi ${first},\n\nWe hadn't received your balance payment by the deadline, so your seat${a.cohort ? ` for ${a.cohort}` : ""} has been released to the next applicant.\n\nStill want to join? Reply to this email or call +91 96506 20870 and we'll check the next available batch.\n\nArthroscopy College` }).catch(() => {});
-    await sendEmail({ to: process.env.TEAM_EMAIL ?? "orthosportin@gmail.com", subject: `Auto-released: ${a.number} (balance overdue)`, text: `${a.name} · ${a.email} · slot ${a.slotId ?? "-"} seat released automatically, balance was unpaid past the deadline.` }).catch(() => {});
+    await sendEmail({ to: teamEmail(), subject: `Auto-released: ${a.number} (balance overdue)`, text: `${a.name} · ${a.email} · slot ${a.slotId ?? "-"} seat released automatically, balance was unpaid past the deadline.` }).catch(() => {});
   }
   return released;
 }
