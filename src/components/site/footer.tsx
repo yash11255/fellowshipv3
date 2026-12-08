@@ -23,7 +23,7 @@ export function Footer() {
         </div>
         <div className="flex flex-col gap-2 border-t border-white/10 pt-4 md:flex-row md:justify-between">
           <p>Copyright © 2026 Arthroscopy College. All rights reserved.</p>
-          <p className="flex gap-4"><Link href="/privacy-policy" className="hover:underline">Privacy Policy</Link><Link href="/terms-conditions" className="hover:underline">Terms</Link><Link href="/disclaimer" className="hover:underline">Disclaimer</Link></p>
+          <p className="flex flex-wrap gap-x-4 gap-y-1"><Link href="/privacy-policy" className="hover:underline">Privacy Policy</Link><Link href="/terms-conditions" className="hover:underline">Terms</Link><Link href="/refund-policy" className="hover:underline">Refund &amp; Cancellation</Link><Link href="/disclaimer" className="hover:underline">Disclaimer</Link></p>
         </div>
       </div>
     </footer>
