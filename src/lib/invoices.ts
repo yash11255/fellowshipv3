@@ -61,7 +61,7 @@ export function invoiceModel(a: AppRow, p: PaymentRow, programTitle: string, s: 
     seller: { name: String(s.invoiceLegalName ?? ""), gstin: String(s.invoiceGstin ?? ""), address: String(s.invoiceAddress ?? ""), state: String(s.invoiceState ?? "") },
     buyer: { name: a.name, email: a.email, phone: a.phone, country: a.country },
     no: p.invoiceNo, date: p.createdAt, paymentId: p.paymentId, application: a.number,
-    item: `${programTitle}${a.cohort ? ` · ${a.cohort}` : ""} (${KIND[p.kind] ?? p.kind})`, sac: String(s.invoiceSac ?? ""),
+    item: `${programTitle}${a.cohort ? ` · ${a.cohort}` : ""} (${KIND[p.kind] ?? p.kind}${p.paymentId.startsWith("offline_") ? ", received by bank/cash" : ""})`, sac: String(s.invoiceSac ?? ""),
     taxable: p.taxable, gstRate: p.gstRate, ...tax, amount: p.amount,
     programmeTotal: total, paidToDate: a.amountPaid, balance: Math.max(0, total - a.amountPaid),
   };

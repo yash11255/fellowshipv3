@@ -171,10 +171,10 @@ async function balanceDueDaysFor(a: AppRow) {
 
 /** Applies a successful payment: first payment claims the seat; when the total is covered the candidate is
  * enrolled automatically. Every payment gets a GST invoice, emailed to the candidate and the team. */
-async function settlePayment(a: AppRow, paymentId: string) {
+async function settlePayment(a: AppRow, paymentId: string, amount?: number) {
   const d = await db();
   const total = totalOf(a);
-  const justPaid = a.payNow ?? 0;
+  const justPaid = Math.min(amount ?? a.payNow ?? 0, total - a.amountPaid);
   const newPaid = Math.min(a.amountPaid + justPaid, total);
   const fullyPaid = newPaid >= total;
   const firstPayment = a.status === "accepted";
@@ -226,7 +226,16 @@ async function settlePayment(a: AppRow, paymentId: string) {
 }
 
 /** Completes a dummy payment (test mode only). `outcome: "failed"` leaves the application unpaid. */
-export async function completeTestPayment(token: string, outcome: "success" | "failed") {
+/** Candidate chose "pay the full remaining balance" instead of the instalment staff set: raise payNow to the balance. */
+async function withFullBalance(a: AppRow, full?: boolean): Promise<AppRow> {
+  const balance = totalOf(a) - a.amountPaid;
+  if (!full || a.status !== "paid" || (a.payNow ?? 0) >= balance) return a;
+  const [u] = await (await db()).update(schema.applications).set({ payNow: balance, razorpayOrderId: null, updatedAt: new Date() })
+    .where(and(eq(schema.applications.id, a.id), eq(schema.applications.amountPaid, a.amountPaid))).returning();
+  return u ?? a;
+}
+
+export async function completeTestPayment(token: string, outcome: "success" | "failed", full?: boolean) {
   if (!/^[\w-]{16,64}$/.test(token)) return { ok: false as const, error: "Invalid link." };
   if ((await razorpayEnabled()) || !testPaymentsAllowed()) return { ok: false as const, error: "Test payments are disabled." };
   if (outcome === "failed") return { ok: false as const, error: "Test payment failed (simulated). Nothing was charged; try again." };
@@ -234,15 +243,16 @@ export async function completeTestPayment(token: string, outcome: "success" | "f
   const [a] = await d.select().from(schema.applications).where(eq(schema.applications.paymentToken, token)).limit(1);
   if (!a || !isPayable(a)) return { ok: false as const, error: a?.status === "paid" ? "This fee has already been paid." : "This payment link isn't active." };
   const paymentId = `test_${crypto.randomBytes(6).toString("hex")}`;
-  const u = await settlePayment(a, paymentId);
+  const u = await settlePayment(await withFullBalance(a, full), paymentId);
   if (!u) return { ok: false as const, error: "This payment was already processed." };
   return { ok: true as const, paymentId, fullyPaid: u.amountPaid >= totalOf(u) };
 }
 
-export async function startApplicationPayment(token: string) {
+export async function startApplicationPayment(token: string, full?: boolean) {
   if (!/^[\w-]{16,64}$/.test(token)) return { ok: false as const, error: "Invalid link." };
   const d = await db();
-  const [a] = await d.select().from(schema.applications).where(eq(schema.applications.paymentToken, token)).limit(1);
+  const [a0] = await d.select().from(schema.applications).where(eq(schema.applications.paymentToken, token)).limit(1);
+  const a = a0 && isPayable(a0) ? await withFullBalance(a0, full) : a0;
   if (!a || !isPayable(a)) return { ok: false as const, error: a?.status === "paid" && a.amountPaid >= totalOf(a) ? "This fee has already been paid." : "This payment link isn't active." };
   if (!(await razorpayEnabled())) {
     if (testPaymentsAllowed()) return { ok: true as const, test: true as const, amount: (a.payNow ?? 0) * 100, number: a.number };
@@ -269,4 +279,53 @@ export async function settlePaymentByOrderId(orderId: string, paymentId: string)
   const [a] = await d.select().from(schema.applications).where(eq(schema.applications.razorpayOrderId, orderId)).limit(1);
   if (!a || !isPayable(a)) return;
   await settlePayment(a, paymentId);
+}
+
+// ── Staff: collect the remaining balance after a part payment ──
+const NextPart = z.object({ id: z.number().int(), amount: z.number().int().min(1), dueInDays: z.number().int().min(1).max(120) });
+
+/** Sets the next instalment (whole balance or part of it), extends the deadline and emails the candidate the link. */
+export async function requestNextPayment(raw: z.input<typeof NextPart>) {
+  await requireStaff("support");
+  const p = NextPart.safeParse(raw);
+  if (!p.success) return { ok: false as const, error: p.error.issues[0].message };
+  const d = await db();
+  const [a] = await d.select().from(schema.applications).where(eq(schema.applications.id, p.data.id)).limit(1);
+  if (!a) return { ok: false as const, error: "Not found" };
+  const balance = totalOf(a) - a.amountPaid;
+  if (a.status !== "paid" || balance <= 0) return { ok: false as const, error: "There's no outstanding balance on this application." };
+  if (p.data.amount > balance) return { ok: false as const, error: `That's more than the ${inr(balance)} still due.` };
+  const due = new Date(Date.now() + p.data.dueInDays * 86_400_000);
+  const [u] = await d.update(schema.applications).set({ payNow: p.data.amount, balanceDueAt: due, razorpayOrderId: null, updatedAt: new Date() })
+    .where(and(eq(schema.applications.id, a.id), eq(schema.applications.amountPaid, a.amountPaid))).returning();
+  if (!u) return { ok: false as const, error: "A payment just came in. Refresh and try again." };
+  const site = process.env.SITE_URL ?? "http://localhost:3200";
+  const rest = balance - p.data.amount;
+  const program = await getProgramBySlug(a.programSlug);
+  await sendEmail({ to: a.email, subject: `Next payment due: ${inr(p.data.amount)} (${a.number})`,
+    text: `Hi ${a.name.split(" ")[0]},\n\nThanks for your payment so far towards the ${program?.title ?? "programme"}${a.cohort ? ` (${a.cohort})` : ""}.\n\nPaid so far: ${inr(a.amountPaid)} of ${inr(totalOf(a))}\nNext payment: ${inr(p.data.amount)}, due by ${due.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}${rest > 0 ? `\nAfter this, ${inr(rest)} will remain.` : "\nThis clears your full fee."}\n\nPay securely here: ${site}/pay/${a.paymentToken}\n\nIf it isn't paid by the due date, your seat may be released.\n\nArthroscopy College\n+91 96506 20870` }).catch(() => {});
+  revalidatePath(`/admin/applications/${a.number}`);
+  return { ok: true as const, payLink: `${site}/pay/${a.paymentToken}` };
+}
+
+const Offline = z.object({ id: z.number().int(), amount: z.number().int().min(1), reference: z.string().trim().min(2, "Add a reference (UTR / receipt no. / 'cash')").max(60) });
+
+/** Records money received outside the website (bank transfer, cash, UPI to the account). Same effects as an online payment:
+ * invoice, emails, seat claim on the first payment, auto-enrol when the fee is covered. */
+export async function recordOfflinePayment(raw: z.input<typeof Offline>) {
+  await requireStaff("manager");
+  const p = Offline.safeParse(raw);
+  if (!p.success) return { ok: false as const, error: p.error.issues[0].message };
+  const d = await db();
+  const [a] = await d.select().from(schema.applications).where(eq(schema.applications.id, p.data.id)).limit(1);
+  if (!a) return { ok: false as const, error: "Not found" };
+  const balance = totalOf(a) - a.amountPaid;
+  if (!["accepted", "paid"].includes(a.status) || !a.feeAmount || balance <= 0) return { ok: false as const, error: "Accept the application with a fee first, or it's already fully paid." };
+  if (p.data.amount > balance) return { ok: false as const, error: `That's more than the ${inr(balance)} still due.` };
+  const ref = p.data.reference.replace(/[^\w./-]+/g, "-").slice(0, 40);
+  const u = await settlePayment(a, `offline_${ref}_${crypto.randomBytes(3).toString("hex")}`, p.data.amount);
+  if (!u) return { ok: false as const, error: "A payment just came in. Refresh and try again." };
+  revalidatePath(`/admin/applications/${a.number}`);
+  revalidatePath("/admin/applications");
+  return { ok: true as const, fullyPaid: u.amountPaid >= totalOf(u), remaining: totalOf(u) - u.amountPaid };
 }

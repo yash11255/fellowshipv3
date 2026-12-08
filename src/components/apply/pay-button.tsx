@@ -11,25 +11,25 @@ import { inr } from "@/lib/programs";
 declare global { interface Window { Razorpay?: new (o: Record<string, unknown>) => { open: () => void; on: (e: string, cb: () => void) => void } } }
 
 /** Razorpay checkout; falls back to a clearly-labelled test checkout while Razorpay keys aren't configured. */
-export function PayButton({ token, label }: { token: string; label: string }) {
+export function PayButton({ token, label, full, variant = "primary" }: { token: string; label: string; full?: boolean; variant?: "primary" | "secondary" }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [test, setTest] = useState<{ amount: number; number: string } | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
-  const [full, setFull] = useState(false);
+  const [paidInFull, setPaidInFull] = useState(false);
 
   if (msg?.ok) return (
     <div className="rounded-[24px] bg-mist p-6" role="status">
-      <p className="text-[20px] font-semibold tracking-[-0.02em]">{full ? "✓ Payment captured. You're enrolled!" : "✓ Payment captured. Your seat is reserved."}</p>
-      <p className="mt-2 text-ink/65">{full ? "Your fee is fully paid." : "The balance can be paid later from this same page."} We&apos;ve emailed your invoice. {msg.text}</p>
+      <p className="text-[20px] font-semibold tracking-[-0.02em]">{paidInFull ? "✓ Payment captured. You're enrolled!" : "✓ Payment captured. Your seat is reserved."}</p>
+      <p className="mt-2 text-ink/65">{paidInFull ? "Your fee is fully paid." : "The balance can be paid later from this same page."} We&apos;ve emailed your invoice. {msg.text}</p>
       <Link href="/account" className="mt-5 inline-flex h-11 items-center rounded-full bg-ink px-6 text-[14px] font-semibold text-white">Go to your dashboard</Link>
     </div>
   );
 
   const finishTest = (outcome: "success" | "failed") => start(async () => {
-    const r = await completeTestPayment(token, outcome);
+    const r = await completeTestPayment(token, outcome, full);
     setTest(null);
-    if (r.ok) { setFull(!!r.fullyPaid); router.refresh(); }
+    if (r.ok) { setPaidInFull(!!r.fullyPaid); router.refresh(); }
     setMsg(r.ok ? { ok: true, text: `Test payment reference ${r.paymentId}.` } : { ok: false, text: r.error });
   });
 
@@ -38,7 +38,7 @@ export function PayButton({ token, label }: { token: string; label: string }) {
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
       <button disabled={pending} onClick={() => start(async () => {
         setMsg(null);
-        const r = await startApplicationPayment(token);
+        const r = await startApplicationPayment(token, full);
         if (!r.ok) return setMsg({ ok: false, text: r.error });
         if ("test" in r) return setTest({ amount: r.amount / 100, number: r.number });
         if (!window.Razorpay) return setMsg({ ok: false, text: "Payment window failed to load. Check your connection." });
@@ -46,11 +46,11 @@ export function PayButton({ token, label }: { token: string; label: string }) {
           key: r.keyId, order_id: r.orderId, amount: r.amount, currency: "INR", name: "Arthroscopy College", description: `Application ${r.number}`, prefill: r.prefill, theme: { color: "#0f1526" },
           handler: async (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
             const c = await confirmApplicationPayment({ token, orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature });
-            if (c.ok) { setFull(!!("fullyPaid" in c && c.fullyPaid)); router.refresh(); }
+            if (c.ok) { setPaidInFull(!!("fullyPaid" in c && c.fullyPaid)); router.refresh(); }
             setMsg(c.ok ? { ok: true, text: "" } : { ok: false, text: c.error });
           },
         }).open();
-      })} className="h-13 w-full rounded-full bg-ink text-[15px] font-semibold text-white transition-colors hover:bg-brand disabled:opacity-50">{pending ? "Opening secure payment…" : label}</button>
+      })} className={variant === "primary" ? "h-13 w-full rounded-full bg-ink text-[15px] font-semibold text-white transition-colors hover:bg-brand disabled:opacity-50" : "h-12 w-full rounded-full border border-ink/20 text-[14px] font-semibold text-ink transition-colors hover:border-ink disabled:opacity-50"}>{pending ? "Opening secure payment…" : label}</button>
       {msg && !msg.ok && <p role="alert" className="mt-3 text-[14px] text-[#d4351c]">{msg.text}</p>}
 
       <AnimatePresence>

@@ -9,6 +9,7 @@ import { getProgramBySlug } from "@/lib/program-store";
 import { getAllSlots, seatsLeft } from "@/lib/slots";
 import { ApplicationDecision, type SlotOption } from "@/components/admin/application-decision";
 import { ReleaseSeatButton } from "@/components/admin/release-seat-button";
+import { BalanceActions } from "@/components/admin/balance-actions";
 import { STATUS_BADGE } from "@/lib/application-status";
 import { STATUS_LABEL, totalOf } from "@/lib/fee-math";
 import { paymentsFor } from "@/lib/invoices";
@@ -78,6 +79,9 @@ export default async function Application({ params }: PageProps<"/admin/applicat
                     ))}
                   </tbody></table>
                 </div>
+              )}
+              {((a.status === "paid" && balance > 0) || (a.status === "accepted" && !!a.feeAmount)) && (
+                <BalanceActions id={a.id} balance={balance} nextDue={a.payNow ?? balance} canRequest={a.status === "paid"} />
               )}
               {a.slotId && a.amountPaid > 0 && (a.status === "paid" || a.status === "enrolled") && <div className="border-t border-[#f0f0f0] p-4"><ReleaseSeatButton id={a.id} /></div>}
             </Card>
