@@ -24,7 +24,15 @@ export async function recordPayment(a: AppRow, paymentId: string, amount: number
     const d = await db();
     const [existing] = await d.select().from(schema.applicationPayments).where(eq(schema.applicationPayments.paymentId, paymentId)).limit(1);
     if (existing) return existing;
-    const taxable = Math.round(amount / (1 + a.gstRate / 100));
+    let taxable = Math.round(amount / (1 + a.gstRate / 100));
+    // Per-invoice rounding can drift ₹1 across instalments: the invoice that completes the fee takes
+    // exactly the GST still owed, so all invoices add up to the programme's GST.
+    const prior = await d.select().from(schema.applicationPayments).where(eq(schema.applicationPayments.applicationId, a.id));
+    const total = totalOf(a);
+    if (prior.length && prior.reduce((s, p) => s + p.amount, 0) + amount >= total) {
+      const gstLeft = total - Math.round(total / (1 + a.gstRate / 100)) - prior.reduce((s, p) => s + p.gst, 0);
+      if (gstLeft >= 0 && gstLeft <= amount) taxable = amount - gstLeft;
+    }
     const tmp = `tmp-${paymentId}`;
     return await d.transaction(async (tx) => {
       const [row] = await tx.insert(schema.applicationPayments).values({ applicationId: a.id, invoiceNo: tmp, paymentId, kind, amount, taxable, gst: amount - taxable, gstRate: a.gstRate }).returning();
