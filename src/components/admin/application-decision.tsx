@@ -71,7 +71,9 @@ export function ApplicationDecision({ id, status, defaultFee, deposit, cohort, n
             </div>
             {b.fee > 0 && b.gstRate > 0 && (
               <p className="mt-2 rounded-lg bg-[#eef6ff] px-3 py-2 text-[12px] text-[#00376b]">
-                {incl
+                {b.gst === 0
+                  ? <>{b.gstRate}% of {inr(b.fee)} is under ₹1, so GST rounds to <strong>₹0</strong> (amounts are in whole rupees). Use a real fee, or at least {inr(Math.ceil(50 / b.gstRate))}, to see GST.</>
+                  : incl
                   ? <><strong>{inr(b.gst)}</strong> GST ({b.gstRate}%) is already inside {inr(b.total)}. The invoice will show {inr(b.fee)} fee + {inr(b.gst)} GST. The candidate pays exactly <strong>{inr(b.total)}</strong>.</>
                   : <><strong>{inr(b.gst)}</strong> GST ({b.gstRate}%) is added on top of {inr(b.fee)}. The candidate pays <strong>{inr(b.total)}</strong>.</>}
               </p>
