@@ -87,7 +87,7 @@ export default async function Application({ params }: PageProps<"/admin/applicat
             </Card>
           )}
         </div>
-        <Card title="Decision"><ApplicationDecision id={a.id} status={a.status} defaultFee={defaultFee} deposit={p?.deposit ?? 100} cohort={a.cohort ?? ""} note={a.staffNote ?? ""} payLink={a.paymentToken ? `${base}/pay/${a.paymentToken}` : null} slots={slots} slotId={a.slotId} feeIncludesGst={a.feeIncludesGst} /></Card>
+        <Card title="Decision"><ApplicationDecision id={a.id} status={a.status} defaultFee={defaultFee} deposit={a.status === "accepted" && a.payNow && totalOf(a) > 0 ? Math.round((a.payNow / totalOf(a)) * 100) : (p?.deposit ?? 100)} cohort={a.cohort ?? ""} note={a.staffNote ?? ""} payLink={a.paymentToken ? `${base}/pay/${a.paymentToken}` : null} slots={slots} slotId={a.slotId} feeIncludesGst={a.feeIncludesGst} gstRate={a.gstRate} /></Card>
       </div>
     </>
   );

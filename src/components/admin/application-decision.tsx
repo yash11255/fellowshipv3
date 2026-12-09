@@ -20,11 +20,11 @@ function Row({ k, v, strong, minus, plus, hint }: { k: string; v: string; strong
   );
 }
 
-export function ApplicationDecision({ id, status, defaultFee, deposit, cohort, note, payLink, slots, slotId, balanceDays, feeIncludesGst }: { feeIncludesGst?: boolean; id: number; status: string; defaultFee: number | null; deposit: number; cohort: string; note: string; payLink: string | null; slots: SlotOption[]; slotId: number | null; balanceDays?: number }) {
+export function ApplicationDecision({ id, status, defaultFee, deposit, cohort, note, payLink, slots, slotId, balanceDays, feeIncludesGst, gstRate }: { feeIncludesGst?: boolean; gstRate?: number; id: number; status: string; defaultFee: number | null; deposit: number; cohort: string; note: string; payLink: string | null; slots: SlotOption[]; slotId: number | null; balanceDays?: number }) {
   const [fee, setFee] = useState(defaultFee ? String(defaultFee) : "");
   const [dep, setDep] = useState(String(deposit || 100));
   const [custom, setCustom] = useState(!PLANS.some(([, p]) => p === (deposit || 100)));
-  const [gst, setGst] = useState("18");
+  const [gst, setGst] = useState(String(gstRate ?? 18));
   const [incl, setIncl] = useState(!!feeIncludesGst);
   const [c, setC] = useState(cohort);
   const [sid, setSid] = useState<string>(slotId ? String(slotId) : "");
